@@ -1,0 +1,20 @@
+[package]
+name = "vieneu-gpui"
+version = "0.1.0"
+edition = "2024"
+description = "Giao diện desktop GPUI cho vieneu.exe (VieNeu-TTS-Rust)"
+
+[dependencies]
+gpui-kit = "1.2"
+anyhow = "1"
+chrono = "0.4"
+futures = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+strip = true
