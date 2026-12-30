@@ -1,0 +1,59 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "src/**"
+      - ".github/workflows/build.yml"
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-windows:
+    name: Build Windows (x86_64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: win-exe-${{ hashFiles('Cargo.toml', 'Cargo.lock') }}
+
+      - name: Build release binary
+        run: cargo build --release
+
+      - name: Collect all EXE binaries
+        shell: pwsh
+        run: |
+          $outDir = "dist-exe"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $exes = Get-ChildItem -Path "target/release" -Filter "*.exe" -File
+          if (-not $exes) {
+            Write-Error "Không tìm thấy file .exe nào trong target/release"
+            exit 1
+          }
+          $exes | ForEach-Object {
+            Write-Host "Found EXE: $($_.FullName)"
+            Copy-Item $_.FullName -Destination (Join-Path $outDir $_.Name) -Force
+          }
+
+      - name: Upload Windows EXE artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-exe
+          path: dist-exe/*.exe
+          if-no-files-found: error
