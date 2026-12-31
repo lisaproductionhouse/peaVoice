@@ -4,6 +4,7 @@ mod assets;
 mod audio;
 mod config;
 mod engine;
+mod i18n;
 mod script;
 mod theme;
 mod ui;
@@ -15,7 +16,9 @@ fn main() {
         .with_assets(assets::Assets)
         .run(|cx: &mut App| {
             gpui_kit::init(cx);
-            theme::apply(cx);
+            let settings = config::Config::load();
+            i18n::set(settings.lang);
+            theme::apply(settings.mode, settings.accent, cx);
 
             // Đóng app là tắt luôn worker, không để model nằm lại trong RAM.
             let engine = engine::Engine::default();

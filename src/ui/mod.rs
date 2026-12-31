@@ -1,6 +1,7 @@
 //! Trạng thái màn hình chính và các thao tác.
 
 mod content;
+mod settings;
 mod sidebar;
 mod toolbar;
 mod widgets;
@@ -13,18 +14,20 @@ use std::{
 use futures::{StreamExt as _, channel::mpsc};
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::{
     audio,
     config::{self, Config, Record},
     engine::{self, Engine, Job, Launch, Source, Voice},
+    i18n::{self, Lang, fill, t},
     script::{self, Pauses},
-    theme,
+    theme::{self, Accent, Mode},
 };
 
 const AUDIO_EXTENSIONS: [&str; 5] = ["wav", "mp3", "m4a", "ogg", "flac"];
-const NO_ENGINE: &str = "Chưa tìm thấy vieneu.exe — bấm “Chọn…” ở cột trái.";
+const FFMPEG_INSTALL: &str = "winget install Gyan.FFmpeg";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -39,7 +42,9 @@ pub struct AppView {
     history: Vec<Record>,
     voices: Vec<Voice>,
     voices_open: bool,
+    settings_open: bool,
     sample: Option<PathBuf>,
+    has_ffmpeg: bool,
     tab: Tab,
     busy: bool,
     generating: bool,
@@ -55,6 +60,7 @@ pub struct AppView {
     speed: Entity<SliderState>,
     sentence: Entity<SliderState>,
     paragraph: Entity<SliderState>,
+    input_subscriptions: [Subscription; 2],
     _subscriptions: Vec<Subscription>,
 }
 
@@ -62,16 +68,16 @@ impl AppView {
     pub fn new(engine: Engine, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let config = Config::load();
         let engine_path = engine::find_engine(config.engine_path.as_deref());
+        let has_ffmpeg = engine::has_ffmpeg(engine_path.as_deref());
 
-        let text = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .placeholder("Nhập văn bản cần đọc…")
-                .default_value("Xin chào, đây là VieNeu đang đọc ngay trên máy của bạn.")
-        });
-        let file_name =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Tự đặt theo đầu văn bản"));
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Tìm giọng…"));
-        let clone_name = cx.new(|cx| InputState::new(window, cx).placeholder("Tên giọng mới"));
+        let values = [
+            "Xin chào, đây là VieNeu đang đọc ngay trên máy của bạn.".to_string(),
+            String::new(),
+            String::new(),
+            String::new(),
+        ];
+        let (text, file_name, search, clone_name) = new_inputs(values, window, cx);
+        let input_subscriptions = Self::watch_inputs(&text, &search, cx);
 
         let slider = |cx: &mut Context<Self>, min: f32, max: f32, step: f32, value: f32| {
             cx.new(|_| {
@@ -87,8 +93,6 @@ impl AppView {
         let paragraph = slider(cx, 0.0, 4000.0, 50.0, config.paragraph_ms as f32);
 
         let subscriptions = vec![
-            cx.subscribe(&text, |_, _, _: &InputEvent, cx| cx.notify()),
-            cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify()),
             cx.subscribe(&speed, |this, _, event: &SliderEvent, cx| {
                 if let SliderEvent::Change(value) = event {
                     this.config.speed = value.end();
@@ -121,12 +125,14 @@ impl AppView {
                 cloned: false,
             }],
             voices_open: false,
+            settings_open: false,
             sample: None,
+            has_ffmpeg,
             tab: Tab::Voices,
             busy: false,
             generating: false,
             cancelled: false,
-            status: "Sẵn sàng".into(),
+            status: t().ready.into(),
             error: None,
             playing: None,
             play_epoch: 0,
@@ -137,13 +143,56 @@ impl AppView {
             speed,
             sentence,
             paragraph,
+            input_subscriptions,
             _subscriptions: subscriptions,
         };
         if view.engine_path.is_none() {
-            view.error = Some(NO_ENGINE.into());
+            view.error = Some(t().no_engine.into());
         }
         view.refresh_voices(cx);
         view
+    }
+
+    fn watch_inputs(
+        text: &Entity<TextareaState>,
+        search: &Entity<InputState>,
+        cx: &mut Context<Self>,
+    ) -> [Subscription; 2] {
+        [
+            cx.subscribe(text, |_, _, _: &InputEvent, cx| cx.notify()),
+            cx.subscribe(search, |_, _, _: &InputEvent, cx| cx.notify()),
+        ]
+    }
+
+    fn set_language(&mut self, lang: Lang, window: &mut Window, cx: &mut Context<Self>) {
+        if self.config.lang == lang {
+            return;
+        }
+        self.config.lang = lang;
+        self.config.save();
+        i18n::set(lang);
+        // Tạo lại ô nhập để đổi chữ gợi ý, giữ nguyên nội dung đang gõ.
+        let values = [
+            self.text.read(cx).value().to_string(),
+            self.file_name.read(cx).value().to_string(),
+            self.search.read(cx).value().to_string(),
+            self.clone_name.read(cx).value().to_string(),
+        ];
+        (self.text, self.file_name, self.search, self.clone_name) = new_inputs(values, window, cx);
+        self.input_subscriptions = Self::watch_inputs(&self.text, &self.search, cx);
+        if !self.busy {
+            self.status = t().ready.into();
+        }
+        self.error = self.engine_path.is_none().then(|| t().no_engine.into());
+        cx.notify();
+    }
+
+    fn set_theme(&mut self, mode: Mode, accent: Accent, cx: &mut Context<Self>) {
+        self.config.mode = mode;
+        self.config.accent = accent;
+        self.config.save();
+        theme::apply(mode, accent, cx);
+        cx.notify();
     }
 
     fn launch(&self) -> Option<Launch> {
@@ -158,7 +207,7 @@ impl AppView {
     fn require_launch(&mut self, cx: &mut Context<Self>) -> Option<Launch> {
         let launch = self.launch();
         if launch.is_none() {
-            self.warn(NO_ENGINE, cx);
+            self.warn(t().no_engine, cx);
         }
         launch
     }
@@ -169,12 +218,38 @@ impl AppView {
     }
 
     fn fail(&mut self, error: anyhow::Error) {
-        self.status = "Có lỗi".into();
+        self.status = t().failed.into();
         self.error = Some(format!("{error:#}").into());
     }
 
     fn selected_voice(&self) -> Option<&Voice> {
         self.voices.iter().find(|v| v.id == self.config.voice)
+    }
+
+    /// Tệp mẫu đang chọn không phải WAV mà máy lại chưa có ffmpeg.
+    fn needs_ffmpeg(&self) -> bool {
+        !self.has_ffmpeg
+            && self
+                .sample
+                .as_deref()
+                .is_some_and(|sample| !has_extension(sample, &["wav"]))
+    }
+
+    fn check_ffmpeg(&mut self, cx: &mut Context<Self>) {
+        self.has_ffmpeg = engine::has_ffmpeg(self.engine_path.as_deref());
+        self.status = if self.has_ffmpeg {
+            t().ffmpeg_found
+        } else {
+            t().ffmpeg_still_missing
+        }
+        .into();
+        cx.notify();
+    }
+
+    fn copy_ffmpeg_command(&mut self, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(FFMPEG_INSTALL.to_string()));
+        self.status = t().command_copied.into();
+        cx.notify();
     }
 
     fn refresh_voices(&mut self, cx: &mut Context<Self>) {
@@ -192,9 +267,9 @@ impl AppView {
                     }
                     this.voices = voices;
                 }
-                Ok(_) => this.warn("vieneu.exe không trả về giọng nào", cx),
+                Ok(_) => this.warn(t().no_voices, cx),
                 Err(error) => {
-                    this.warn(format!("Không đọc được danh sách giọng: {error:#}"), cx)
+                    this.warn(fill(t().voices_failed, &[&format!("{error:#}")]), cx)
                 }
             },
         );
@@ -271,7 +346,7 @@ impl AppView {
                     .update(cx, |state, cx| state.set_value(content, window, cx));
                 cx.notify();
             }
-            None => self.warn("Không đọc được tệp (cần UTF-8 hoặc UTF-16)", cx),
+            None => self.warn(t().bad_text_file, cx),
         }
     }
 
@@ -279,6 +354,7 @@ impl AppView {
         pick_path(window, cx, false, |this, path, _, cx| {
             this.engine_path = Some(path.clone());
             this.config.engine_path = Some(path);
+            this.has_ffmpeg = engine::has_ffmpeg(this.engine_path.as_deref());
             this.error = None;
             this.apply_engine_change(cx);
         });
@@ -294,7 +370,7 @@ impl AppView {
     fn pick_sample(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         pick_path(window, cx, false, |this, path, window, cx| {
             if !has_extension(&path, &AUDIO_EXTENSIONS) {
-                return this.warn("Chỉ nhận tệp wav, mp3, m4a, ogg hoặc flac", cx);
+                return this.warn(t().bad_audio_type, cx);
             }
             if this.clone_name.read(cx).value().trim().is_empty() {
                 let stem = path
@@ -304,6 +380,8 @@ impl AppView {
                 this.clone_name
                     .update(cx, |state, cx| state.set_value(stem, window, cx));
             }
+            // Dò lại ffmpeg ngay lúc chọn để cảnh báo sớm.
+            this.has_ffmpeg = engine::has_ffmpeg(this.engine_path.as_deref());
             this.sample = Some(path);
         });
     }
@@ -313,14 +391,14 @@ impl AppView {
             return;
         }
         let Some(sample) = self.sample.clone() else {
-            return self.warn("Hãy chọn tệp mẫu trước", cx);
+            return self.warn(t().need_sample, cx);
         };
         let Some(launch) = self.require_launch(cx) else {
             return;
         };
         let mut name = self.clone_name.read(cx).value().trim().to_string();
         if name.is_empty() {
-            name = "Giọng của tôi".into();
+            name = t().my_voice.into();
         }
         let mut base_id = script::slugify(&name);
         if base_id.is_empty() {
@@ -337,7 +415,7 @@ impl AppView {
         let saved = id.clone();
         self.busy = true;
         self.error = None;
-        self.status = "Đang lưu giọng…".into();
+        self.status = t().saving_voice.into();
         background(
             cx,
             move |_| engine::enroll(&launch, &sample, &id, &name, denoise),
@@ -345,7 +423,7 @@ impl AppView {
                 this.busy = false;
                 match result {
                     Ok(()) => {
-                        this.status = "Đã lưu giọng".into();
+                        this.status = t().voice_saved.into();
                         this.sample = None;
                         this.config.voice = saved;
                         this.config.save();
@@ -367,9 +445,9 @@ impl AppView {
         };
         let answer = window.prompt(
             PromptLevel::Warning,
-            "Xoá giọng đã lưu?",
+            t().delete_voice_title,
             Some(&voice.name),
-            &["Xoá", "Huỷ"],
+            &[t().delete, t().cancel],
             cx,
         );
         cx.spawn(async move |this, cx| {
@@ -400,7 +478,7 @@ impl AppView {
         };
         self.busy = true;
         self.error = None;
-        self.status = "Đang tải model…".into();
+        self.status = t().downloading.into();
         background(
             cx,
             move |progress| {
@@ -410,7 +488,7 @@ impl AppView {
                 this.busy = false;
                 match result {
                     Ok(()) => {
-                        this.status = "Đã tải xong model".into();
+                        this.status = t().downloaded.into();
                         this.refresh_voices(cx);
                     }
                     Err(error) => this.fail(error),
@@ -436,7 +514,7 @@ impl AppView {
         };
         let plan = script::plan(&text, pauses);
         if plan.scenes.is_empty() {
-            return self.warn("Hãy nhập văn bản cần đọc", cx);
+            return self.warn(t().need_text, cx);
         }
         let selected = self.selected_voice();
         let voice_name = selected.map_or_else(|| self.config.voice.clone(), |v| v.name.clone());
@@ -444,11 +522,11 @@ impl AppView {
         let sample = self.sample.clone();
         let (source, voice) = match (self.tab, sample) {
             (Tab::Cloning, Some(sample)) => {
-                let label = format!("Mẫu {}", file_label(&sample));
+                let label = fill(t().sample_label, &[&file_label(&sample)]);
                 (Source::Sample(sample), label)
             }
             (Tab::Cloning, None) if !is_clone => {
-                return self.warn("Chọn tệp mẫu hoặc một giọng đã lưu", cx);
+                return self.warn(t().need_clone_source, cx);
             }
             _ => (Source::Voice(self.config.voice.clone()), voice_name),
         };
@@ -457,7 +535,7 @@ impl AppView {
         };
         let dir = self.config.output_dir();
         if let Err(error) = std::fs::create_dir_all(&dir) {
-            return self.warn(format!("Không tạo được thư mục lưu: {error}"), cx);
+            return self.warn(fill(t().folder_failed, &[&error]), cx);
         }
         let id = now_millis();
         let name = self.file_name.read(cx).value().to_string();
@@ -480,7 +558,7 @@ impl AppView {
         self.generating = true;
         self.cancelled = false;
         self.error = None;
-        self.status = "Đang chuẩn bị…".into();
+        self.status = t().preparing.into();
         self.config.save();
         let engine = self.engine.clone();
         background(
@@ -502,13 +580,14 @@ impl AppView {
                 match result {
                     Ok(record) => {
                         let id = record.id;
-                        this.status = format!("Đã lưu {}", file_label(&record.path)).into();
+                        this.status =
+                            fill(t().saved_file, &[&file_label(&record.path)]).into();
                         this.history.insert(0, record);
                         this.history.truncate(200);
                         config::save_history(&this.history);
                         this.play(id, cx);
                     }
-                    Err(_) if this.cancelled => this.status = "Đã dừng".into(),
+                    Err(_) if this.cancelled => this.status = t().stopped.into(),
                     Err(error) => this.fail(error),
                 }
             },
@@ -519,7 +598,7 @@ impl AppView {
     fn cancel(&mut self, cx: &mut Context<Self>) {
         self.cancelled = true;
         self.engine.cancel();
-        self.status = "Đang dừng…".into();
+        self.status = t().stopping.into();
         cx.notify();
     }
 
@@ -531,9 +610,9 @@ impl AppView {
             self.engine.release()
         };
         self.status = if released {
-            "Đã giải phóng RAM"
+            t().ram_freed
         } else {
-            "Model chưa được nạp"
+            t().ram_idle
         }
         .into();
         cx.notify();
@@ -565,7 +644,7 @@ impl AppView {
                     })
                     .detach();
                 }
-                Err(error) => self.warn(format!("Không phát được: {error}"), cx),
+                Err(error) => self.warn(fill(t().play_failed, &[&error]), cx),
             }
         }
         cx.notify();
@@ -590,9 +669,9 @@ impl AppView {
         let detail = record.path.display().to_string();
         let answer = window.prompt(
             PromptLevel::Warning,
-            "Xoá bản ghi và tệp .wav này?",
+            t().delete_record_title,
             Some(&detail),
-            &["Xoá", "Huỷ"],
+            &[t().delete, t().cancel],
             cx,
         );
         cx.spawn(async move |this, cx| {
@@ -613,7 +692,7 @@ impl AppView {
         let record = self.history.remove(index);
         if let Err(error) = std::fs::remove_file(&record.path) {
             if error.kind() != std::io::ErrorKind::NotFound {
-                self.warn(format!("Không xoá được tệp: {error}"), cx);
+                self.warn(fill(t().delete_failed, &[&error]), cx);
             }
         }
         config::save_history(&self.history);
@@ -631,12 +710,14 @@ impl Drop for AppView {
 
 impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = theme::palette();
         div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(theme::BG))
-            .text_color(rgb(theme::TEXT))
+            .bg(rgb(p.bg))
+            .text_color(rgb(p.text))
             .text_sm()
             // Kéo thả tệp .txt vào cửa sổ để nhập.
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
@@ -653,7 +734,46 @@ impl Render for AppView {
                     .child(self.sidebar(cx))
                     .child(self.content(cx)),
             )
+            .when(self.settings_open, |root| {
+                root.child(self.settings_overlay(cx))
+            })
     }
+}
+
+/// Các ô nhập với chữ gợi ý theo ngôn ngữ hiện tại.
+/// Thứ tự: văn bản, tên tệp, tìm giọng, tên giọng clone.
+fn new_inputs(
+    [text, file_name, search, clone_name]: [String; 4],
+    window: &mut Window,
+    cx: &mut Context<AppView>,
+) -> (
+    Entity<TextareaState>,
+    Entity<InputState>,
+    Entity<InputState>,
+    Entity<InputState>,
+) {
+    let s = t();
+    let text = cx.new(|cx| {
+        TextareaState::new(window, cx)
+            .placeholder(s.text_placeholder)
+            .default_value(text)
+    });
+    let file_name = cx.new(|cx| {
+        InputState::new(window, cx)
+            .placeholder(s.file_placeholder)
+            .default_value(file_name)
+    });
+    let search = cx.new(|cx| {
+        InputState::new(window, cx)
+            .placeholder(s.search_voice)
+            .default_value(search)
+    });
+    let clone_name = cx.new(|cx| {
+        InputState::new(window, cx)
+            .placeholder(s.clone_name)
+            .default_value(clone_name)
+    });
+    (text, file_name, search, clone_name)
 }
 
 enum Message<T> {

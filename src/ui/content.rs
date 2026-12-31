@@ -6,7 +6,11 @@ use gpui_kit::*;
 
 use super::widgets::{base, button, card, icon, label, spread};
 use super::{AppView, file_label};
-use crate::{config::Record, theme::*};
+use crate::{
+    config::Record,
+    i18n::{fill, t},
+    theme::palette,
+};
 
 impl AppView {
     pub(super) fn content(&self, cx: &mut Context<Self>) -> Div {
@@ -25,6 +29,7 @@ impl AppView {
     }
 
     fn error_banner(&self, error: SharedString, cx: &mut Context<Self>) -> Div {
+        let p = palette();
         div()
             .flex()
             .flex_none()
@@ -33,9 +38,9 @@ impl AppView {
             .p_2()
             .rounded_md()
             .border_1()
-            .border_color(rgb(DANGER))
-            .bg(rgba(DANGER_SOFT))
-            .text_color(rgb(DANGER))
+            .border_color(rgb(p.danger))
+            .bg(rgba(p.danger_soft))
+            .text_color(rgb(p.danger))
             .child(
                 div()
                     .id("error-text")
@@ -48,7 +53,7 @@ impl AppView {
             .child(
                 button("dismiss")
                     .h(px(22.))
-                    .child(icon("vn/x.svg", 12., DANGER))
+                    .child(icon("vn/x.svg", 12., p.danger))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.error = None;
                         cx.notify();
@@ -57,20 +62,22 @@ impl AppView {
     }
 
     fn editor(&self, cx: &mut Context<Self>) -> Div {
+        let p = palette();
+        let s = t();
         let chars = self.text.read(cx).value().chars().count();
         let folder = match &self.config.output_dir {
             Some(dir) => file_label(dir),
-            None => "Thư mục chính".to_string(),
+            None => s.default_folder.to_string(),
         };
         card()
             .flex_1()
             .min_h_0()
             .child(
-                spread().child(label("VĂN BẢN")).child(
+                spread().child(label(s.text_title)).child(
                     button("import")
-                        .text_color(rgb(GOLD))
-                        .child(icon("vn/upload.svg", 14., GOLD))
-                        .child("Nhập từ tệp .txt")
+                        .text_color(rgb(p.accent))
+                        .child(icon("vn/upload.svg", 14., p.accent))
+                        .child(s.import_txt)
                         .on_click(cx.listener(|this, _, window, cx| this.import_txt(window, cx))),
                 ),
             )
@@ -85,14 +92,14 @@ impl AppView {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(icon("vn/save.svg", 16., MUTED))
-                    .child(div().text_color(rgb(MUTED)).child("Lưu thành"))
+                    .child(icon("vn/save.svg", 16., p.muted))
+                    .child(div().text_color(rgb(p.muted)).child(s.save_as))
                     .child(
                         button("pick-dir")
                             .max_w(px(220.))
                             .border_1()
-                            .border_color(rgb(LINE))
-                            .child(icon("vn/folder.svg", 14., GOLD))
+                            .border_color(rgb(p.line))
+                            .child(icon("vn/folder.svg", 14., p.accent))
                             .child(div().min_w_0().truncate().child(folder))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.pick_output_dir(window, cx)
@@ -101,7 +108,7 @@ impl AppView {
                     .when(self.config.output_dir.is_some(), |row| {
                         row.child(
                             button("reset-dir")
-                                .child(icon("vn/x.svg", 12., MUTED))
+                                .child(icon("vn/x.svg", 12., p.muted))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.config.output_dir = None;
                                     this.config.save();
@@ -109,60 +116,67 @@ impl AppView {
                                 })),
                         )
                     })
-                    .child(div().text_color(rgb(MUTED)).child("/"))
+                    .child(div().text_color(rgb(p.muted)).child("/"))
                     .child(div().flex_1().min_w_0().child(Input::new(&self.file_name)))
-                    .child(div().text_color(rgb(MUTED)).child(".wav")),
+                    .child(div().text_color(rgb(p.muted)).child(".wav")),
             )
             .child(
                 spread()
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
-                        "{chars} ký tự · tự lưu vào bản ghi gần đây · chạy trên máy"
-                    )))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(p.muted))
+                            .child(fill(s.summary, &[&chars])),
+                    )
                     .child(self.action_button(cx)),
             )
     }
 
     fn action_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let p = palette();
+        let s = t();
         if self.generating {
             base("stop")
                 .h(px(42.))
                 .px_6()
                 .border_1()
-                .border_color(rgb(DANGER))
-                .text_color(rgb(DANGER))
-                .hover(|style| style.bg(rgba(DANGER_SOFT)))
-                .child(icon("vn/stop.svg", 14., DANGER))
-                .child("Dừng")
+                .border_color(rgb(p.danger))
+                .text_color(rgb(p.danger))
+                .hover(move |style| style.bg(rgba(p.danger_soft)))
+                .child(icon("vn/stop.svg", 14., p.danger))
+                .child(s.stop)
                 .on_click(cx.listener(|this, _, _, cx| this.cancel(cx)))
         } else {
             base("generate")
                 .h(px(42.))
                 .px_6()
-                .bg(rgb(GOLD))
-                .text_color(rgb(ON_GOLD))
+                .bg(rgb(p.accent_fill))
+                .text_color(rgb(p.on_accent))
                 .font_weight(FontWeight::SEMIBOLD)
-                .hover(|style| style.bg(rgb(GOLD_HOVER)))
+                .hover(move |style| style.bg(rgb(p.accent_hover)))
                 .when(self.busy, |b| b.opacity(0.5))
-                .child(icon("vn/play.svg", 14., ON_GOLD))
-                .child("Tạo và phát")
+                .child(icon("vn/play.svg", 14., p.on_accent))
+                .child(s.generate)
                 .on_click(cx.listener(|this, _, _, cx| this.generate(cx)))
         }
     }
 
     fn history_panel(&self, cx: &mut Context<Self>) -> Div {
+        let p = palette();
+        let s = t();
         let dir = self.config.output_dir();
         let dir_label = dir.display().to_string();
         card()
             .h(px(232.))
             .child(
                 spread()
-                    .child(label(format!("BẢN GHI GẦN ĐÂY ({})", self.history.len())))
+                    .child(label(fill(s.recent_title, &[&self.history.len()])))
                     .child(
                         button("open-library")
                             .max_w(px(420.))
                             .text_xs()
-                            .text_color(rgb(MUTED))
-                            .child(icon("vn/folder.svg", 14., MUTED))
+                            .text_color(rgb(p.muted))
+                            .child(icon("vn/folder.svg", 14., p.muted))
                             .child(div().min_w_0().truncate().child(dir_label))
                             .on_click(cx.listener(move |_, _, _, cx| {
                                 let _ = std::fs::create_dir_all(&dir);
@@ -179,11 +193,7 @@ impl AppView {
                     .min_h_0()
                     .overflow_y_scroll()
                     .when(self.history.is_empty(), |list| {
-                        list.child(
-                            div()
-                                .text_color(rgb(MUTED))
-                                .child("Chưa có bản ghi nào. Bấm “Tạo và phát” để bắt đầu."),
-                        )
+                        list.child(div().text_color(rgb(p.muted)).child(s.recent_empty))
                     })
                     .children(
                         self.history
@@ -194,6 +204,7 @@ impl AppView {
     }
 
     fn history_row(&self, record: &Record, cx: &mut Context<Self>) -> Div {
+        let p = palette();
         let id = record.id;
         let key = id as usize;
         let playing = self.playing == Some(id);
@@ -213,12 +224,12 @@ impl AppView {
                     .px_0()
                     .rounded_full()
                     .border_1()
-                    .border_color(rgb(if playing { GOLD } else { LINE }))
-                    .hover(|style| style.border_color(rgb(GOLD)))
+                    .border_color(rgb(if playing { p.accent } else { p.line }))
+                    .hover(move |style| style.border_color(rgb(p.accent)))
                     .child(icon(
                         if playing { "vn/stop.svg" } else { "vn/play.svg" },
                         13.,
-                        GOLD,
+                        p.accent,
                     ))
                     .on_click(cx.listener(move |this, _, _, cx| this.play(id, cx))),
             )
@@ -230,7 +241,7 @@ impl AppView {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(MUTED))
+                            .text_color(rgb(p.muted))
                             .truncate()
                             .child(format!(
                                 "{} · {}:{:02} · {time}",
@@ -242,12 +253,12 @@ impl AppView {
             )
             .child(
                 button(("reveal", key))
-                    .child(icon("vn/folder.svg", 15., MUTED))
+                    .child(icon("vn/folder.svg", 15., p.muted))
                     .on_click(cx.listener(move |this, _, _, cx| this.reveal(id, cx))),
             )
             .child(
                 button(("delete", key))
-                    .child(icon("vn/trash.svg", 15., MUTED))
+                    .child(icon("vn/trash.svg", 15., p.muted))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.delete_record(id, window, cx)
                     })),

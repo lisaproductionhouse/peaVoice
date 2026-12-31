@@ -4,6 +4,11 @@ use std::{fs, path::PathBuf};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
+use crate::{
+    i18n::Lang,
+    theme::{Accent, Mode},
+};
+
 pub fn data_dir() -> PathBuf {
     std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
@@ -27,6 +32,9 @@ pub struct Config {
     /// Worker tự nhả model sau từng này giây không dùng.
     pub idle_timeout_secs: u64,
     pub denoise: bool,
+    pub mode: Mode,
+    pub accent: Accent,
+    pub lang: Lang,
 }
 
 impl Default for Config {
@@ -43,6 +51,9 @@ impl Default for Config {
             output_dir: None,
             idle_timeout_secs: 120,
             denoise: true,
+            mode: Mode::Dark,
+            accent: Accent::Gold,
+            lang: Lang::Vi,
         }
     }
 }

@@ -5,10 +5,15 @@ use gpui_kit::*;
 
 use super::widgets::{base, button, icon};
 use super::{AppView, Tab};
-use crate::theme::*;
+use crate::{
+    i18n::t,
+    theme::{CLOSE_RED, palette},
+};
 
 impl AppView {
     pub(super) fn toolbar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let p = palette();
+        let s = t();
         let maximize_icon = if window.is_maximized() {
             "vn/restore.svg"
         } else {
@@ -20,42 +25,57 @@ impl AppView {
             .items_center()
             .gap_1()
             .h(px(40.))
-            .bg(rgb(PANEL))
+            .bg(rgb(p.panel))
             .border_b_1()
-            .border_color(rgb(LINE))
+            .border_color(rgb(p.line))
             .child(
                 drag_area()
                     .flex()
                     .items_center()
                     .gap_2()
                     .px_3()
-                    .child(icon("vn/wave.svg", 18., GOLD))
+                    .child(icon("vn/wave.svg", 18., p.accent))
                     .child(div().font_weight(FontWeight::BOLD).child("VieNeu")),
             )
-            .child(self.tab_button("Giọng nói", Tab::Voices, cx))
-            .child(self.tab_button("Voice Cloning", Tab::Cloning, cx))
+            .child(self.tab_button("tab-voices", s.tab_voices, Tab::Voices, cx))
+            .child(self.tab_button("tab-cloning", s.tab_cloning, Tab::Cloning, cx))
             .child(drag_area().flex_1())
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_1p5()
-                    .max_w(px(320.))
+                    .max_w(px(300.))
                     .px_2()
                     .text_xs()
-                    .text_color(rgb(MUTED))
+                    .text_color(rgb(p.muted))
                     .when(self.busy, |status| {
-                        status.child(div().size(px(7.)).flex_none().rounded_full().bg(rgb(GOLD)))
+                        status.child(
+                            div()
+                                .size(px(7.))
+                                .flex_none()
+                                .rounded_full()
+                                .bg(rgb(p.accent)),
+                        )
                     })
                     .child(div().min_w_0().truncate().child(self.status.clone())),
             )
             .child(
+                button("settings")
+                    .child(icon("vn/sliders.svg", 15., p.muted))
+                    .child(self.config.lang.code())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.settings_open = !this.settings_open;
+                        cx.notify();
+                    })),
+            )
+            .child(
                 button("free-ram")
                     .border_1()
-                    .border_color(rgb(LINE))
+                    .border_color(rgb(p.line))
                     .mr_2()
-                    .child(icon("vn/chip.svg", 14., GOLD))
-                    .child("Giải phóng RAM")
+                    .child(icon("vn/chip.svg", 14., p.accent))
+                    .child(s.free_ram)
                     .on_click(cx.listener(|this, _, _, cx| this.free_ram(cx))),
             )
             .child(
@@ -68,17 +88,25 @@ impl AppView {
             )
     }
 
-    fn tab_button(&self, name: &'static str, tab: Tab, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn tab_button(
+        &self,
+        id: &'static str,
+        name: &'static str,
+        tab: Tab,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let p = palette();
         let active = self.tab == tab;
-        button(name)
-            .text_color(rgb(if active { GOLD } else { MUTED }))
+        button(id)
+            .text_color(rgb(if active { p.accent } else { p.muted }))
             .when(active, |b| {
-                b.bg(rgba(GOLD_SOFT)).font_weight(FontWeight::SEMIBOLD)
+                b.bg(rgba(p.accent_soft)).font_weight(FontWeight::SEMIBOLD)
             })
             .child(name)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.tab = tab;
                 this.voices_open = false;
+                this.settings_open = false;
                 cx.notify();
             }))
     }
@@ -99,13 +127,15 @@ fn window_control(
     path: &'static str,
     area: WindowControlArea,
 ) -> Stateful<Div> {
+    let p = palette();
     let close = matches!(area, WindowControlArea::Close);
     base(id)
+        .group(id)
         .w(px(44.))
         .h_full()
         .rounded_none()
         .window_control_area(area)
-        .hover(move |style| style.bg(rgb(if close { CLOSE_RED } else { HOVER })))
+        .hover(move |style| style.bg(rgb(if close { CLOSE_RED } else { p.hover })))
         .when(!cfg!(windows), |control| {
             control.on_click(move |_, window, _| match area {
                 WindowControlArea::Min => window.minimize_window(),
@@ -113,5 +143,8 @@ fn window_control(
                 _ => window.remove_window(),
             })
         })
-        .child(icon(path, 14., TEXT))
+        .child(icon(path, 14., p.text).when(close, |x| {
+            // Dấu X trắng trên nền đỏ, kể cả ở giao diện sáng.
+            x.group_hover(id, |style| style.text_color(rgb(0xffffff)))
+        }))
 }

@@ -3,7 +3,7 @@
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::theme::*;
+use crate::theme::palette;
 
 pub fn icon(path: &'static str, size: f32, color: u32) -> Svg {
     svg()
@@ -30,7 +30,8 @@ pub fn base(id: impl Into<ElementId>) -> Stateful<Div> {
 
 /// `base` kèm nền khi rê chuột (đừng gọi `.hover` thêm lần nữa).
 pub fn button(id: impl Into<ElementId>) -> Stateful<Div> {
-    base(id).hover(|style| style.bg(rgb(HOVER)))
+    let hover = palette().hover;
+    base(id).hover(move |style| style.bg(rgb(hover)))
 }
 
 pub fn chip(
@@ -38,11 +39,12 @@ pub fn chip(
     text: impl Into<SharedString>,
     selected: bool,
 ) -> Stateful<Div> {
+    let p = palette();
     button(id)
         .border_1()
-        .border_color(rgb(if selected { GOLD } else { LINE }))
+        .border_color(rgb(if selected { p.accent } else { p.line }))
         .when(selected, |chip| {
-            chip.bg(rgba(GOLD_SOFT)).text_color(rgb(GOLD))
+            chip.bg(rgba(p.accent_soft)).text_color(rgb(p.accent))
         })
         .child(text.into())
 }
@@ -51,7 +53,7 @@ pub fn label(text: impl Into<SharedString>) -> Div {
     div()
         .text_xs()
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(MUTED))
+        .text_color(rgb(palette().muted))
         .child(text.into())
 }
 
@@ -60,12 +62,13 @@ pub fn section() -> Div {
 }
 
 pub fn card() -> Div {
+    let p = palette();
     section()
         .p_3()
         .rounded_lg()
         .border_1()
-        .border_color(rgb(LINE))
-        .bg(rgb(PANEL))
+        .border_color(rgb(p.line))
+        .bg(rgb(p.panel))
 }
 
 /// Hàng ngang đẩy hai đầu ra hai phía.

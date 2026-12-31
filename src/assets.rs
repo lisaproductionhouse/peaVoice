@@ -43,6 +43,10 @@ impl AssetSource for Assets {
             "vn/chip.svg" => svg_icon!(
                 r#"<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>"#
             ),
+            "vn/sliders.svg" => svg_icon!(
+                r#"<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>"#
+            ),
+            "vn/warn.svg" => svg_icon!(r#"<path d="M12 3.5L2.5 20h19zM12 10v4.5M12 17.5v.5"/>"#),
             _ => return gpui_kit::assets::Assets.load(path),
         };
         Ok(Some(Cow::Borrowed(svg.as_bytes())))

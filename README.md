@@ -19,7 +19,8 @@ Gọn nhất: chép `target\release\vieneu-gpui.exe` vào thư mục chứa `vie
 ## Dùng
 
 - Thẻ nghỉ: `[nghỉ 1s]`, `[nghỉ 500ms]`, `[nghỉ 2,5s]` (tối đa 10 giây). App tự chèn khoảng lặng.
-- Voice Cloning: chọn tệp mẫu 3–5 giây rồi bấm **Tạo và phát** để dùng ngay, hoặc **Lưu giọng** để dùng lại. Tệp không phải WAV cần có ffmpeg.
+- Voice Cloning: chọn tệp mẫu 3–5 giây rồi bấm **Tạo và phát** để dùng ngay, hoặc **Lưu giọng** để dùng lại. Tệp không phải WAV cần có ffmpeg (app cảnh báo ngay khi chọn; cài bằng `winget install Gyan.FFmpeg`).
+- Nút tuỳ chọn trên thanh công cụ: giao diện Sáng/Tối, 5 màu nhấn, ngôn ngữ EN / VI / CN.
 - Tốc độ 0.5–3× do app xử lý (giữ cao độ).
 - **Giải phóng RAM** tắt tiến trình worker. Model cũng tự nhả sau 120 giây không dùng (`idle_timeout_secs` trong `config.json`).
 - Thiết lập và bản ghi nằm ở `%LOCALAPPDATA%\vieneu-gpui`.
@@ -32,9 +33,10 @@ Gọn nhất: chép `target\release\vieneu-gpui.exe` vào thư mục chứa `vie
       script.rs    thẻ nghỉ, tách câu, đặt tên tệp
       audio.rs     WAV, cắt lặng, tốc độ, phát
       config.rs    thiết lập, lịch sử
-      theme.rs     bảng màu
+      i18n.rs      chuỗi VI / EN / CN
+      theme.rs     bảng màu Sáng/Tối, màu nhấn
       assets.rs    biểu tượng SVG
-      ui/          toolbar, sidebar, content, widgets
+      ui/          toolbar, sidebar, content, settings, widgets
 
 ## Kiểm thử
 

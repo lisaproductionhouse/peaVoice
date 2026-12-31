@@ -4,6 +4,8 @@ use std::{f32::consts::TAU, fs, path::Path};
 
 use anyhow::{Context as _, Result, bail};
 
+use crate::i18n::{fill, t};
+
 pub use playback::{play, stop};
 
 pub struct Clip {
@@ -18,13 +20,13 @@ impl Clip {
 }
 
 pub fn read_wav(path: &Path) -> Result<Clip> {
-    let bytes = fs::read(path).with_context(|| format!("không đọc được {}", path.display()))?;
-    parse_wav(&bytes).with_context(|| format!("WAV không hợp lệ: {}", path.display()))
+    let bytes = fs::read(path).with_context(|| fill(t().read_failed, &[&path.display()]))?;
+    parse_wav(&bytes).with_context(|| fill(t().bad_wav, &[&path.display()]))
 }
 
 fn parse_wav(bytes: &[u8]) -> Result<Clip> {
     if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
-        bail!("thiếu tiêu đề RIFF/WAVE");
+        bail!("missing RIFF/WAVE header");
     }
     let u16_at = |at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]);
     let u32_at =
@@ -48,7 +50,7 @@ fn parse_wav(bytes: &[u8]) -> Result<Clip> {
             }
             b"data" => {
                 if rate == 0 || channels == 0 {
-                    bail!("thiếu khối fmt");
+                    bail!("missing fmt chunk");
                 }
                 let decode: fn(&[u8]) -> f32 = match (format, bits) {
                     (1, 16) => |s| i16::from_le_bytes([s[0], s[1]]) as f32 / 32768.0,
@@ -59,7 +61,7 @@ fn parse_wav(bytes: &[u8]) -> Result<Clip> {
                         |s| i32::from_le_bytes([s[0], s[1], s[2], s[3]]) as f32 / 2_147_483_648.0
                     }
                     (3, 32) => |s| f32::from_le_bytes([s[0], s[1], s[2], s[3]]),
-                    _ => bail!("định dạng {format}/{bits} bit chưa hỗ trợ"),
+                    _ => bail!("unsupported format {format}/{bits}-bit"),
                 };
                 let width = bits as usize / 8;
                 let samples = bytes[body..end]
@@ -74,12 +76,12 @@ fn parse_wav(bytes: &[u8]) -> Result<Clip> {
         }
         at = body.saturating_add(size + (size & 1));
     }
-    bail!("thiếu khối data")
+    bail!("missing data chunk")
 }
 
 /// Ghi PCM 16-bit mono.
 pub fn write_wav(path: &Path, clip: &Clip) -> Result<()> {
-    let length = u32::try_from(clip.samples.len() * 2).context("âm thanh quá dài")?;
+    let length = u32::try_from(clip.samples.len() * 2).context("audio too long")?;
     let mut out = Vec::with_capacity(44 + length as usize);
     out.extend_from_slice(b"RIFF");
     out.extend_from_slice(&(36 + length).to_le_bytes());
@@ -96,7 +98,7 @@ pub fn write_wav(path: &Path, clip: &Clip) -> Result<()> {
     for sample in &clip.samples {
         out.extend_from_slice(&((sample.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
     }
-    fs::write(path, out).with_context(|| format!("không ghi được {}", path.display()))
+    fs::write(path, out).with_context(|| fill(t().write_failed, &[&path.display()]))
 }
 
 /// Bỏ khoảng lặng đầu/cuối của một đoạn, chừa 40 ms để không cụt tiếng.
@@ -202,7 +204,7 @@ mod playback {
         // SAFETY: chuỗi kết thúc bằng NUL và còn sống suốt lời gọi.
         let ok = unsafe { PlaySoundW(wide.as_ptr(), ptr::null_mut(), flags) };
         if ok == 0 {
-            Err(io::Error::other("Windows không phát được tệp này"))
+            Err(io::Error::other("Windows could not play this file"))
         } else {
             Ok(())
         }

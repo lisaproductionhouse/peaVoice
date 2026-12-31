@@ -22,6 +22,7 @@ use serde_json::{Map, Value, json};
 
 use crate::{
     audio::{self, Clip},
+    i18n::{fill, t},
     script::Plan,
 };
 
@@ -145,10 +146,10 @@ impl Engine {
                 Source::Sample(path) => request["referenceAudio"] = json!(path.to_string_lossy()),
             }
             let mut done = index * MAX_SCENES;
-            let step = |done: usize| format!("Đang tạo đoạn {}/{total}…", (done + 1).min(total));
+            let step = |done: usize| fill(t().segment, &[&(done + 1).min(total), &total]);
             progress(step(done));
             self.request(&job.launch, &request, &mut |kind| match kind {
-                "loading" => progress("Đang nạp model…".into()),
+                "loading" => progress(t().loading_model.into()),
                 "loaded" => progress(step(done)),
                 "scene" => {
                     done += 1;
@@ -159,7 +160,7 @@ impl Engine {
 
             let files = scene_files(&dir)?;
             if files.len() < batch.len() {
-                bail!("worker chỉ trả về {}/{} đoạn", files.len(), batch.len());
+                bail!("{}", fill(t().missing_segments, &[&files.len(), &batch.len()]));
             }
             for (file, scene) in files.iter().zip(batch) {
                 let part = audio::read_wav(file)?;
@@ -167,7 +168,7 @@ impl Engine {
                     clip.rate = part.rate;
                     clip.samples = audio::silence(job.plan.lead_ms, part.rate);
                 } else if clip.rate != part.rate {
-                    bail!("các đoạn có tần số lấy mẫu khác nhau");
+                    bail!("mismatched sample rates");
                 }
                 let voiced = audio::trim_silence(&part.samples, part.rate);
                 clip.samples
@@ -199,9 +200,9 @@ impl Engine {
             *slot = Some(self.start(launch)?);
         }
         let result = match slot.as_mut() {
-            Some(_) if self.0.cancelled.load(Ordering::SeqCst) => Err(anyhow!("Đã dừng")),
+            Some(_) if self.0.cancelled.load(Ordering::SeqCst) => Err(anyhow!(t().stopped)),
             Some(session) => session.run(request, on_event),
-            None => Err(anyhow!("worker chưa chạy")),
+            None => Err(anyhow!("worker not started")),
         };
         if result.is_err() {
             *slot = None;
@@ -224,10 +225,10 @@ impl Engine {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .with_context(|| format!("không chạy được {}", launch.exe.display()))?;
-        let stdin = child.stdin.take().context("thiếu stdin")?;
-        let stdout = child.stdout.take().context("thiếu stdout")?;
-        let stderr = child.stderr.take().context("thiếu stderr")?;
+            .with_context(|| fill(t().spawn_failed, &[&launch.exe.display()]))?;
+        let stdin = child.stdin.take().context("no stdin pipe")?;
+        let stdout = child.stdout.take().context("no stdout pipe")?;
+        let stderr = child.stderr.take().context("no stderr pipe")?;
         *lock(&self.0.child) = Some(child);
 
         let (sender, lines) = mpsc::channel();
@@ -254,13 +255,13 @@ impl Engine {
 
 impl Session {
     fn run(&mut self, request: &Value, on_event: &mut dyn FnMut(&str)) -> Result<()> {
-        writeln!(self.stdin, "{request}").context("worker không nhận yêu cầu")?;
-        self.stdin.flush().context("worker không nhận yêu cầu")?;
+        writeln!(self.stdin, "{request}").context(t().worker_rejected)?;
+        self.stdin.flush().context(t().worker_rejected)?;
         loop {
             let Ok(line) = self.lines.recv() else {
                 thread::sleep(Duration::from_millis(150)); // chờ stderr ghi nốt
                 let log: Vec<String> = lock(&self.log).iter().cloned().collect();
-                bail!("vieneu worker đã thoát\n{}", log.join("\n"));
+                bail!("{}", fill(t().worker_exited, &[&log.join("\n")]));
             };
             let Ok(event) = serde_json::from_str::<Value>(&line) else {
                 continue;
@@ -294,6 +295,27 @@ pub fn find_engine(configured: Option<&Path>) -> Option<PathBuf> {
         .and_then(|path| std::path::absolute(path).ok())
 }
 
+/// ffmpeg mà vieneu.exe sẽ tìm thấy (cần cho tệp mẫu không phải WAV):
+/// VIENEU_FFMPEG_PATH, thư mục runtime/, cạnh vieneu.exe, hoặc PATH.
+pub fn has_ffmpeg(engine: Option<&Path>) -> bool {
+    let name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+    if std::env::var_os("VIENEU_FFMPEG_PATH").is_some_and(|path| Path::new(&path).is_file()) {
+        return true;
+    }
+    let home = std::env::var_os("VIENEU_HOME").map(PathBuf::from);
+    let exe_dir = engine.and_then(Path::parent).map(Path::to_path_buf);
+    let mut dirs: Vec<PathBuf> = home
+        .iter()
+        .chain(exe_dir.iter())
+        .map(|dir| dir.join("runtime"))
+        .collect();
+    dirs.extend(exe_dir);
+    if let Some(path) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&path));
+    }
+    dirs.iter().any(|dir| dir.join(name).is_file())
+}
+
 /// Giọng có sẵn và giọng clone đã lưu.
 pub fn list_voices(launch: &Launch) -> Result<Vec<Voice>> {
     let mut args = vec!["voices", "--json"];
@@ -301,7 +323,7 @@ pub fn list_voices(launch: &Launch) -> Result<Vec<Voice>> {
         args.extend(["--model", "nano"]);
     }
     let output = run_cli(launch, &args)?;
-    let json = first_json(&output).context("`voices --json` không trả về JSON")?;
+    let json = first_json(&output).context(t().bad_voices_json)?;
     let mut voices = Vec::new();
     collect_voices(&json, false, &mut voices);
 
@@ -355,9 +377,9 @@ pub fn download(launch: &Launch, on_line: &mut dyn FnMut(&str)) -> Result<()> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .with_context(|| format!("không chạy được {}", launch.exe.display()))?;
-    let stdout = child.stdout.take().context("thiếu stdout")?;
-    let stderr = child.stderr.take().context("thiếu stderr")?;
+        .with_context(|| fill(t().spawn_failed, &[&launch.exe.display()]))?;
+    let stdout = child.stdout.take().context("no stdout pipe")?;
+    let stderr = child.stderr.take().context("no stderr pipe")?;
     let (sender, lines) = mpsc::channel::<String>();
     let other = sender.clone();
     thread::spawn(move || each_line(stdout, |line| drop(sender.send(line))));
@@ -368,7 +390,7 @@ pub fn download(launch: &Launch, on_line: &mut dyn FnMut(&str)) -> Result<()> {
         last = line;
     }
     if !child.wait()?.success() {
-        bail!("tải model thất bại: {last}");
+        bail!("{}", fill(t().download_failed, &[&last]));
     }
     Ok(())
 }
@@ -379,7 +401,7 @@ fn run_cli(launch: &Launch, args: &[&str]) -> Result<String> {
         .args(args)
         .stdin(Stdio::null())
         .output()
-        .with_context(|| format!("không chạy được {}", launch.exe.display()))?;
+        .with_context(|| fill(t().spawn_failed, &[&launch.exe.display()]))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let mut tail: Vec<&str> = stderr.lines().rev().take(6).collect();
