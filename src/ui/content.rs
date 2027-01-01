@@ -6,6 +6,9 @@ use gpui_kit::*;
 
 use super::widgets::{base, button, card, icon, label, spread};
 use super::{AppView, file_label};
+
+/// Thẻ chèn vào văn bản luôn là tiếng Việt vì engine chỉ hiểu dạng này.
+const TAGS: [&str; 4] = ["[cười]", "[thở dài]", "[hắng giọng]", "[nghỉ 1s]"];
 use crate::{
     config::Record,
     i18n::{fill, t},
@@ -53,7 +56,7 @@ impl AppView {
             .child(
                 button("dismiss")
                     .h(px(22.))
-                    .child(icon("vn/x.svg", 12., p.danger))
+                    .child(icon("pv/x.svg", 12., p.danger))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.error = None;
                         cx.notify();
@@ -73,13 +76,38 @@ impl AppView {
             .flex_1()
             .min_h_0()
             .child(
-                spread().child(label(s.text_title)).child(
-                    button("import")
-                        .text_color(rgb(p.accent))
-                        .child(icon("vn/upload.svg", 14., p.accent))
-                        .child(s.import_txt)
-                        .on_click(cx.listener(|this, _, window, cx| this.import_txt(window, cx))),
-                ),
+                spread()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_1()
+                            .min_w_0()
+                            .child(div().mr_2().child(label(s.text_title)))
+                            .children(TAGS.into_iter().zip(s.tag_names).map(|(tag, name)| {
+                                button(tag)
+                                    .h(px(24.))
+                                    .px_2()
+                                    .text_xs()
+                                    .border_1()
+                                    .border_color(rgb(p.line))
+                                    .child(icon("pv/plus.svg", 11., p.accent))
+                                    .child(name)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.insert_tag(tag, window, cx)
+                                    }))
+                            })),
+                    )
+                    .child(
+                        button("import")
+                            .text_color(rgb(p.accent))
+                            .child(icon("pv/upload.svg", 14., p.accent))
+                            .child(s.import_txt)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.import_txt(window, cx)),
+                            ),
+                    ),
             )
             .child(
                 div()
@@ -92,14 +120,14 @@ impl AppView {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(icon("vn/save.svg", 16., p.muted))
+                    .child(icon("pv/save.svg", 16., p.muted))
                     .child(div().text_color(rgb(p.muted)).child(s.save_as))
                     .child(
                         button("pick-dir")
                             .max_w(px(220.))
                             .border_1()
                             .border_color(rgb(p.line))
-                            .child(icon("vn/folder.svg", 14., p.accent))
+                            .child(icon("pv/folder.svg", 14., p.accent))
                             .child(div().min_w_0().truncate().child(folder))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.pick_output_dir(window, cx)
@@ -108,7 +136,7 @@ impl AppView {
                     .when(self.config.output_dir.is_some(), |row| {
                         row.child(
                             button("reset-dir")
-                                .child(icon("vn/x.svg", 12., p.muted))
+                                .child(icon("pv/x.svg", 12., p.muted))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.config.output_dir = None;
                                     this.config.save();
@@ -135,7 +163,7 @@ impl AppView {
     fn action_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = palette();
         let s = t();
-        if self.generating {
+        if self.generating || self.downloading {
             base("stop")
                 .h(px(42.))
                 .px_6()
@@ -143,7 +171,7 @@ impl AppView {
                 .border_color(rgb(p.danger))
                 .text_color(rgb(p.danger))
                 .hover(move |style| style.bg(rgba(p.danger_soft)))
-                .child(icon("vn/stop.svg", 14., p.danger))
+                .child(icon("pv/stop.svg", 14., p.danger))
                 .child(s.stop)
                 .on_click(cx.listener(|this, _, _, cx| this.cancel(cx)))
         } else {
@@ -155,9 +183,9 @@ impl AppView {
                 .font_weight(FontWeight::SEMIBOLD)
                 .hover(move |style| style.bg(rgb(p.accent_hover)))
                 .when(self.busy, |b| b.opacity(0.5))
-                .child(icon("vn/play.svg", 14., p.on_accent))
+                .child(icon("pv/play.svg", 14., p.on_accent))
                 .child(s.generate)
-                .on_click(cx.listener(|this, _, _, cx| this.generate(cx)))
+                .on_click(cx.listener(|this, _, window, cx| this.request_generate(window, cx)))
         }
     }
 
@@ -176,7 +204,7 @@ impl AppView {
                             .max_w(px(420.))
                             .text_xs()
                             .text_color(rgb(p.muted))
-                            .child(icon("vn/folder.svg", 14., p.muted))
+                            .child(icon("pv/folder.svg", 14., p.muted))
                             .child(div().min_w_0().truncate().child(dir_label))
                             .on_click(cx.listener(move |_, _, _, cx| {
                                 let _ = std::fs::create_dir_all(&dir);
@@ -227,7 +255,7 @@ impl AppView {
                     .border_color(rgb(if playing { p.accent } else { p.line }))
                     .hover(move |style| style.border_color(rgb(p.accent)))
                     .child(icon(
-                        if playing { "vn/stop.svg" } else { "vn/play.svg" },
+                        if playing { "pv/stop.svg" } else { "pv/play.svg" },
                         13.,
                         p.accent,
                     ))
@@ -253,12 +281,12 @@ impl AppView {
             )
             .child(
                 button(("reveal", key))
-                    .child(icon("vn/folder.svg", 15., p.muted))
+                    .child(icon("pv/folder.svg", 15., p.muted))
                     .on_click(cx.listener(move |this, _, _, cx| this.reveal(id, cx))),
             )
             .child(
                 button(("delete", key))
-                    .child(icon("vn/trash.svg", 15., p.muted))
+                    .child(icon("pv/trash.svg", 15., p.muted))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.delete_record(id, window, cx)
                     })),

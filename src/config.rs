@@ -1,6 +1,9 @@
-//! Thiết lập và lịch sử bản ghi, lưu JSON trong %LOCALAPPDATA%\vieneu-gpui.
+//! Thiết lập và lịch sử bản ghi, lưu JSON trong %LOCALAPPDATA%\peaVoice.
 
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
@@ -14,7 +17,30 @@ pub fn data_dir() -> PathBuf {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
         .unwrap_or_else(std::env::temp_dir)
-        .join("vieneu-gpui")
+        .join("peaVoice")
+}
+
+/// Lần đầu chạy peaVoice: chuyển dữ liệu từ thư mục cũ `vieneu-gpui`.
+pub fn migrate_old_data() {
+    let new = data_dir();
+    let old = new.with_file_name("vieneu-gpui");
+    if new.exists() || !old.is_dir() || fs::rename(&old, &new).is_err() {
+        return;
+    }
+    // Lịch sử và thiết lập lưu đường dẫn tuyệt đối nên phải đổi theo.
+    let moved = |path: &Path| path.strip_prefix(&old).ok().map(|rest| new.join(rest));
+    let mut history: Vec<Record> = read("history.json").unwrap_or_default();
+    for record in &mut history {
+        if let Some(path) = moved(&record.path) {
+            record.path = path;
+        }
+    }
+    save_history(&history);
+    let mut config = Config::load();
+    if let Some(path) = config.output_dir.as_deref().and_then(moved) {
+        config.output_dir = Some(path);
+        config.save();
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

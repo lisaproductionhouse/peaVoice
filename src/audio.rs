@@ -255,7 +255,7 @@ mod tests {
     fn wav_round_trip_and_stretch() {
         let rate = 24_000u32;
         let samples = (0..rate).map(|i| (i as f32 * 0.05).sin() * 0.5).collect();
-        let path = std::env::temp_dir().join(format!("vieneu-gpui-{}.wav", std::process::id()));
+        let path = std::env::temp_dir().join(format!("peaVoice-{}.wav", std::process::id()));
         write_wav(&path, &Clip { rate, samples }).unwrap();
         let clip = read_wav(&path).unwrap();
         let _ = fs::remove_file(&path);

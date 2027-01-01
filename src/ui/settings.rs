@@ -1,9 +1,9 @@
-//! Bảng nhỏ dưới thanh công cụ: Sáng/Tối, màu nhấn, ngôn ngữ.
+//! Bảng tuỳ chọn dưới thanh công cụ: vieneu.exe, giao diện, màu nhấn, ngôn ngữ.
 
 use gpui_kit::*;
 
 use super::AppView;
-use super::widgets::{base, card, chip, label};
+use super::widgets::{base, button, card, chip, label};
 use crate::{
     i18n::{Lang, t},
     theme::{Accent, Mode, palette},
@@ -34,13 +34,49 @@ impl AppView {
         let s = t();
         let mode = self.config.mode;
         let accent_name = s.accent_names[self.config.accent as usize];
+        let engine = self.engine_path.as_ref().map_or_else(
+            || s.engine_missing.to_string(),
+            |path| path.display().to_string(),
+        );
         card()
             .absolute()
             .top(px(6.))
             .right(px(8.))
-            .w(px(264.))
+            .w(px(300.))
             .shadow_lg()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(label("vieneu.exe"))
+            .child(div().text_xs().text_color(rgb(p.muted)).child(engine))
+            .child(
+                div()
+                    .flex()
+                    .gap_1()
+                    .child(
+                        button("pick-engine")
+                            .flex_1()
+                            .border_1()
+                            .border_color(rgb(p.line))
+                            .child(s.choose)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.pick_engine(window, cx)
+                            })),
+                    )
+                    .child(
+                        button("download")
+                            .flex_1()
+                            .border_1()
+                            .border_color(rgb(p.line))
+                            .child(s.download_model)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.settings_open = false;
+                                this.download(false, cx);
+                            })),
+                    ),
+            )
+            .child(
+                chip("gpu", s.gpu, self.config.gpu)
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_gpu(cx))),
+            )
             .child(label(s.theme))
             .child(div().flex().gap_1().children(
                 [(Mode::Dark, s.dark), (Mode::Light, s.light)].map(|(choice, name)| {

@@ -330,7 +330,7 @@ pub fn output_path(dir: &Path, name: &str, text: &str) -> PathBuf {
         stem = sanitize_file_name(&title_of(text, 40));
     }
     if stem.is_empty() {
-        stem = "vieneu".into();
+        stem = "peaVoice".into();
     }
     let mut path = dir.join(format!("{stem}.wav"));
     let mut n = 2;

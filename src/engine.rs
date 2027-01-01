@@ -100,6 +100,7 @@ struct Shared {
     session: Mutex<Option<Session>>,
     /// Khoá riêng để tắt được worker trong khi một tác vụ đang chờ kết quả.
     child: Mutex<Option<Child>>,
+    download: Mutex<Option<Child>>,
     cancelled: AtomicBool,
 }
 
@@ -118,10 +119,49 @@ impl Engine {
         running
     }
 
-    /// Dừng tác vụ đang chạy.
+    /// Dừng tác vụ đang chạy (tạo giọng hoặc tải model).
     pub fn cancel(&self) -> bool {
         self.0.cancelled.store(true, Ordering::SeqCst);
+        if let Some(mut download) = lock(&self.0.download).take() {
+            let _ = download.kill();
+            let _ = download.wait();
+        }
         self.release()
+    }
+
+    /// `vieneu download` cho model đang chọn, báo từng dòng tiến trình.
+    pub fn download(&self, launch: &Launch, on_line: &mut dyn FnMut(&str)) -> Result<()> {
+        let mut command = launch.command();
+        command.arg("download");
+        if launch.model != "base" {
+            command.arg("--model").arg(&launch.model);
+        }
+        let mut child = command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .with_context(|| fill(t().spawn_failed, &[&launch.exe.display()]))?;
+        let stdout = child.stdout.take().context("no stdout pipe")?;
+        let stderr = child.stderr.take().context("no stderr pipe")?;
+        *lock(&self.0.download) = Some(child);
+        let (sender, lines) = mpsc::channel::<String>();
+        let other = sender.clone();
+        thread::spawn(move || each_line(stdout, |line| drop(sender.send(line))));
+        thread::spawn(move || each_line(stderr, |line| drop(other.send(line))));
+        let mut last = String::new();
+        for line in lines {
+            on_line(&line);
+            last = line;
+        }
+        // Đã bị `cancel` lấy mất thì coi như người dùng dừng.
+        let Some(mut child) = lock(&self.0.download).take() else {
+            bail!(t().stopped);
+        };
+        if !child.wait()?.success() {
+            bail!("{}", fill(t().download_failed, &[&last]));
+        }
+        Ok(())
     }
 
     /// Tạo giọng cho cả kế hoạch, ghép các đoạn và quãng nghỉ thành một clip.
@@ -316,6 +356,56 @@ pub fn has_ffmpeg(engine: Option<&Path>) -> bool {
     dirs.iter().any(|dir| dir.join(name).is_file())
 }
 
+/// Thư mục chứa models/, voices/ của vieneu.exe.
+fn vieneu_home(exe: &Path) -> Option<PathBuf> {
+    std::env::var_os("VIENEU_HOME")
+        .map(PathBuf::from)
+        .or_else(|| exe.parent().map(Path::to_path_buf))
+}
+
+/// Model đã tải chưa, dò theo tên tệp trong `models/`.
+pub fn model_installed(exe: &Path, model: &str) -> bool {
+    let Some(models) = vieneu_home(exe).map(|home| home.join("models")) else {
+        return true;
+    };
+    let mut files = Vec::new();
+    collect_files(&models, 4, &mut files);
+    files.iter().any(|file| {
+        let relative = file.strip_prefix(&models).unwrap_or(file);
+        is_model_file(&relative.to_string_lossy().to_lowercase(), model)
+    })
+}
+
+/// `path` tính từ models/, chữ thường.
+fn is_model_file(path: &str, model: &str) -> bool {
+    match model {
+        "q8" => path.ends_with(".gguf"),
+        "nano" => path.ends_with("voices_v3_nano.json") || path.contains("v3-nano"),
+        "enhanced" => path.contains("enhanced"),
+        // Turbo (base): trọng số v3-Turbo, không tính codec MOSS hay model khác.
+        _ => {
+            let other = ["enhanced", "nano", "moss"].iter().any(|m| path.contains(m));
+            let weights = path.contains("v3-turbo") && path.ends_with(".safetensors");
+            let onnx = path.ends_with(".onnx") && path.contains("prefill");
+            !other && (weights || onnx)
+        }
+    }
+}
+
+fn collect_files(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            out.push(path);
+        } else if depth > 0 {
+            collect_files(&path, depth - 1, out);
+        }
+    }
+}
+
 /// Giọng có sẵn và giọng clone đã lưu.
 pub fn list_voices(launch: &Launch) -> Result<Vec<Voice>> {
     let mut args = vec!["voices", "--json"];
@@ -365,36 +455,6 @@ pub fn delete_voice(launch: &Launch, id: &str) -> Result<()> {
     run_cli(launch, &["voices", "--delete", id]).map(drop)
 }
 
-/// `vieneu download` cho model đang chọn, báo từng dòng tiến trình.
-pub fn download(launch: &Launch, on_line: &mut dyn FnMut(&str)) -> Result<()> {
-    let mut command = launch.command();
-    command.arg("download");
-    if launch.model != "base" {
-        command.arg("--model").arg(&launch.model);
-    }
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .with_context(|| fill(t().spawn_failed, &[&launch.exe.display()]))?;
-    let stdout = child.stdout.take().context("no stdout pipe")?;
-    let stderr = child.stderr.take().context("no stderr pipe")?;
-    let (sender, lines) = mpsc::channel::<String>();
-    let other = sender.clone();
-    thread::spawn(move || each_line(stdout, |line| drop(sender.send(line))));
-    thread::spawn(move || each_line(stderr, |line| drop(other.send(line))));
-    let mut last = String::new();
-    for line in lines {
-        on_line(&line);
-        last = line;
-    }
-    if !child.wait()?.success() {
-        bail!("{}", fill(t().download_failed, &[&last]));
-    }
-    Ok(())
-}
-
 fn run_cli(launch: &Launch, args: &[&str]) -> Result<String> {
     let output = launch
         .command()
@@ -413,9 +473,7 @@ fn run_cli(launch: &Launch, args: &[&str]) -> Result<String> {
 
 /// Hồ sơ giọng đã lưu: voices/<id>.json trong VIENEU_HOME hoặc cạnh vieneu.exe.
 fn saved_clones(exe: &Path) -> Vec<(String, String)> {
-    let home = std::env::var_os("VIENEU_HOME")
-        .map(PathBuf::from)
-        .or_else(|| exe.parent().map(Path::to_path_buf));
+    let home = vieneu_home(exe);
     let Some(Ok(entries)) = home.map(|home| fs::read_dir(home.join("voices"))) else {
         return Vec::new();
     };
@@ -571,6 +629,15 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detects_model_files() {
+        assert!(is_model_file("vieneu-tts-v3-turbo/model.safetensors", "base"));
+        assert!(!is_model_file("moss-audio-tokenizer-nano/model.safetensors", "base"));
+        assert!(!is_model_file("vieneu-tts-v3-turbo/gguf/q8.gguf", "base"));
+        assert!(is_model_file("vieneu-tts-v3-turbo/gguf/q8.gguf", "q8"));
+        assert!(!is_model_file("moss-audio-tokenizer-nano/model.safetensors", "nano"));
+    }
 
     #[test]
     fn reads_voice_and_event_json() {

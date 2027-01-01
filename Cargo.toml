@@ -1,8 +1,8 @@
 [package]
-name = "vieneu-gpui"
+name = "peaVoice"
 version = "0.1.0"
 edition = "2024"
-description = "Giao diện desktop GPUI cho vieneu.exe (VieNeu-TTS-Rust)"
+description = "peaVoice: tạo giọng đọc trên máy với vieneu.exe (VieNeu-TTS-Rust)"
 
 [dependencies]
 gpui-kit = "1.2"

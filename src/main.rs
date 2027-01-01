@@ -1,4 +1,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+// Tên thương hiệu `peaVoice` không theo snake_case.
+#![allow(non_snake_case)]
 
 mod assets;
 mod audio;
@@ -16,6 +18,7 @@ fn main() {
         .with_assets(assets::Assets)
         .run(|cx: &mut App| {
             gpui_kit::init(cx);
+            config::migrate_old_data();
             let settings = config::Config::load();
             i18n::set(settings.lang);
             theme::apply(settings.mode, settings.accent, cx);
@@ -35,7 +38,7 @@ fn main() {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(980.), px(640.))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("VieNeu GPUI".into()),
+                    title: Some("peaVoice".into()),
                     appears_transparent: true,
                     ..Default::default()
                 }),

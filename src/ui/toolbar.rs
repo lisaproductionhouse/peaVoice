@@ -15,9 +15,9 @@ impl AppView {
         let p = palette();
         let s = t();
         let maximize_icon = if window.is_maximized() {
-            "vn/restore.svg"
+            "pv/restore.svg"
         } else {
-            "vn/square.svg"
+            "pv/square.svg"
         };
         div()
             .flex()
@@ -34,8 +34,15 @@ impl AppView {
                     .items_center()
                     .gap_2()
                     .px_3()
-                    .child(icon("vn/wave.svg", 18., p.accent))
-                    .child(div().font_weight(FontWeight::BOLD).child("VieNeu")),
+                    .child(icon("pv/logo.svg", 20., p.accent))
+                    .child(
+                        div()
+                            .flex()
+                            .text_base()
+                            .font_weight(FontWeight::BOLD)
+                            .child("pea")
+                            .child(div().text_color(rgb(p.accent)).child("Voice")),
+                    ),
             )
             .child(self.tab_button("tab-voices", s.tab_voices, Tab::Voices, cx))
             .child(self.tab_button("tab-cloning", s.tab_cloning, Tab::Cloning, cx))
@@ -62,7 +69,7 @@ impl AppView {
             )
             .child(
                 button("settings")
-                    .child(icon("vn/sliders.svg", 15., p.muted))
+                    .child(icon("pv/sliders.svg", 15., p.muted))
                     .child(self.config.lang.code())
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.settings_open = !this.settings_open;
@@ -74,7 +81,7 @@ impl AppView {
                     .border_1()
                     .border_color(rgb(p.line))
                     .mr_2()
-                    .child(icon("vn/chip.svg", 14., p.accent))
+                    .child(icon("pv/chip.svg", 14., p.accent))
                     .child(s.free_ram)
                     .on_click(cx.listener(|this, _, _, cx| this.free_ram(cx))),
             )
@@ -82,9 +89,9 @@ impl AppView {
                 div()
                     .flex()
                     .h_full()
-                    .child(window_control("min", "vn/minus.svg", WindowControlArea::Min))
+                    .child(window_control("min", "pv/minus.svg", WindowControlArea::Min))
                     .child(window_control("max", maximize_icon, WindowControlArea::Max))
-                    .child(window_control("close", "vn/x.svg", WindowControlArea::Close)),
+                    .child(window_control("close", "pv/x.svg", WindowControlArea::Close)),
             )
     }
 
@@ -105,7 +112,6 @@ impl AppView {
             .child(name)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.tab = tab;
-                this.voices_open = false;
                 this.settings_open = false;
                 cx.notify();
             }))

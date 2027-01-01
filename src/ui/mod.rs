@@ -41,13 +41,13 @@ pub struct AppView {
     config: Config,
     history: Vec<Record>,
     voices: Vec<Voice>,
-    voices_open: bool,
     settings_open: bool,
     sample: Option<PathBuf>,
     has_ffmpeg: bool,
     tab: Tab,
     busy: bool,
     generating: bool,
+    downloading: bool,
     cancelled: bool,
     status: SharedString,
     error: Option<SharedString>,
@@ -71,7 +71,7 @@ impl AppView {
         let has_ffmpeg = engine::has_ffmpeg(engine_path.as_deref());
 
         let values = [
-            "Xin chào, đây là VieNeu đang đọc ngay trên máy của bạn.".to_string(),
+            "Xin chào, đây là peaVoice đang đọc ngay trên máy của bạn.".to_string(),
             String::new(),
             String::new(),
             String::new(),
@@ -124,13 +124,13 @@ impl AppView {
                 detail: "Tự nhiên".into(),
                 cloned: false,
             }],
-            voices_open: false,
             settings_open: false,
             sample: None,
             has_ffmpeg,
             tab: Tab::Voices,
             busy: false,
             generating: false,
+            downloading: false,
             cancelled: false,
             status: t().ready.into(),
             error: None,
@@ -148,6 +148,7 @@ impl AppView {
         };
         if view.engine_path.is_none() {
             view.error = Some(t().no_engine.into());
+            view.settings_open = true;
         }
         view.refresh_voices(cx);
         view
@@ -278,7 +279,6 @@ impl AppView {
     fn select_voice(&mut self, id: String, cx: &mut Context<Self>) {
         self.config.voice = id;
         self.sample = None;
-        self.voices_open = false;
         self.config.save();
         cx.notify();
     }
@@ -469,7 +469,8 @@ impl AppView {
         .detach();
     }
 
-    fn download(&mut self, cx: &mut Context<Self>) {
+    /// Tải model đang chọn; `then_generate` thì tạo giọng luôn khi tải xong.
+    fn download(&mut self, then_generate: bool, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
@@ -477,25 +478,75 @@ impl AppView {
             return;
         };
         self.busy = true;
+        self.downloading = true;
+        self.cancelled = false;
         self.error = None;
         self.status = t().downloading.into();
+        let engine = self.engine.clone();
         background(
             cx,
             move |progress| {
-                engine::download(&launch, &mut |line| progress(line.to_string()))
+                engine.download(&launch, &mut |line| progress(line.to_string()))
             },
-            |this, result, cx| {
+            move |this, result, cx| {
                 this.busy = false;
+                this.downloading = false;
                 match result {
                     Ok(()) => {
                         this.status = t().downloaded.into();
                         this.refresh_voices(cx);
+                        if then_generate {
+                            this.generate(cx);
+                        }
                     }
+                    Err(_) if this.cancelled => this.status = t().stopped.into(),
                     Err(error) => this.fail(error),
                 }
             },
         );
         cx.notify();
+    }
+
+    /// Bấm "Tạo và phát": model chưa tải thì hỏi trước.
+    fn request_generate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        match self.launch() {
+            Some(launch) if !engine::model_installed(&launch.exe, &launch.model) => {
+                self.offer_download(window, cx)
+            }
+            _ => self.generate(cx),
+        }
+    }
+
+    fn offer_download(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let s = t();
+        let title = fill(s.model_missing_title, &[&model_name(&self.config.model)]);
+        let detail = if self.config.model == "enhanced" {
+            s.enhanced_detail
+        } else {
+            s.model_missing_detail
+        };
+        // "Cứ tạo thử" phòng khi model nằm ở chỗ app không dò ra.
+        let answer = window.prompt(
+            PromptLevel::Info,
+            &title,
+            Some(detail),
+            &[s.download_now, s.try_anyway, s.cancel],
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            let Ok(choice) = answer.await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| match choice {
+                0 => this.download(true, cx),
+                1 => this.generate(cx),
+                _ => {}
+            });
+        })
+        .detach();
     }
 
     fn generate(&mut self, cx: &mut Context<Self>) {
@@ -843,6 +894,15 @@ fn pick_path(
         });
     })
     .detach();
+}
+
+fn model_name(id: &str) -> &'static str {
+    match id {
+        "enhanced" => "Enhanced",
+        "q8" => "Q8",
+        "nano" => "Nano",
+        _ => "Turbo",
+    }
 }
 
 fn has_extension(path: &Path, allowed: &[&str]) -> bool {

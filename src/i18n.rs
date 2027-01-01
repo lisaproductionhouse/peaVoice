@@ -153,6 +153,12 @@ pub struct Strings {
     pub read_failed: &'static str,
     pub bad_wav: &'static str,
     pub write_failed: &'static str,
+
+    pub model_missing_title: &'static str,
+    pub model_missing_detail: &'static str,
+    pub enhanced_detail: &'static str,
+    pub download_now: &'static str,
+    pub try_anyway: &'static str,
 }
 
 static VI: Strings = Strings {
@@ -194,7 +200,7 @@ static VI: Strings = Strings {
     paragraph_gap: "Giữa đoạn: {}s",
 
     ffmpeg_warning: "Tệp .{} cần ffmpeg để đọc, nhưng máy chưa có ffmpeg.",
-    ffmpeg_help: "Cài bằng lệnh dưới đây rồi mở lại app, hoặc chép ffmpeg.exe vào cạnh vieneu.exe. Dùng tệp .wav thì không cần.",
+    ffmpeg_help: "Cài bằng lệnh sau rồi mở lại app (hoặc dùng tệp .wav):",
     copy_command: "Sao chép lệnh",
     command_copied: "Đã sao chép lệnh cài ffmpeg",
     check_again: "Kiểm tra lại",
@@ -215,7 +221,7 @@ static VI: Strings = Strings {
 
     ready: "Sẵn sàng",
     failed: "Có lỗi",
-    no_engine: "Chưa tìm thấy vieneu.exe — bấm “Chọn…” ở cột trái.",
+    no_engine: "Chưa tìm thấy vieneu.exe — mở nút tuỳ chọn trên thanh công cụ để chọn.",
     no_voices: "vieneu.exe không trả về giọng nào",
     voices_failed: "Không đọc được danh sách giọng: {}",
     need_sample: "Hãy chọn tệp mẫu trước",
@@ -254,6 +260,12 @@ static VI: Strings = Strings {
     read_failed: "không đọc được {}",
     bad_wav: "WAV không hợp lệ: {}",
     write_failed: "không ghi được {}",
+
+    model_missing_title: "Model {} chưa được tải",
+    model_missing_detail: "Tải ngay bây giờ? Tải xong app sẽ tự tạo giọng.",
+    enhanced_detail: "Enhanced cần Hugging Face token. Nếu tải không được, chạy: vieneu.exe download --model enhanced --hf-token hf_…",
+    download_now: "Tải ngay",
+    try_anyway: "Cứ tạo thử",
 };
 
 static EN: Strings = Strings {
@@ -295,7 +307,7 @@ static EN: Strings = Strings {
     paragraph_gap: "Between paragraphs: {}s",
 
     ffmpeg_warning: ".{} files need ffmpeg, which isn't installed on this PC.",
-    ffmpeg_help: "Run the command below and restart the app, or put ffmpeg.exe next to vieneu.exe. A .wav file works without it.",
+    ffmpeg_help: "Install with this command, then restart (or use a .wav file):",
     copy_command: "Copy command",
     command_copied: "ffmpeg install command copied",
     check_again: "Check again",
@@ -316,7 +328,7 @@ static EN: Strings = Strings {
 
     ready: "Ready",
     failed: "Something went wrong",
-    no_engine: "vieneu.exe not found — press “Choose…” in the left panel.",
+    no_engine: "vieneu.exe not found — open the settings button on the toolbar to choose it.",
     no_voices: "vieneu.exe returned no voices",
     voices_failed: "Couldn't load the voice list: {}",
     need_sample: "Choose a sample file first",
@@ -355,6 +367,12 @@ static EN: Strings = Strings {
     read_failed: "couldn't read {}",
     bad_wav: "invalid WAV file: {}",
     write_failed: "couldn't write {}",
+
+    model_missing_title: "The {} model isn't downloaded yet",
+    model_missing_detail: "Download it now? Generation starts when it finishes.",
+    enhanced_detail: "Enhanced needs a Hugging Face token. If the download fails, run: vieneu.exe download --model enhanced --hf-token hf_…",
+    download_now: "Download",
+    try_anyway: "Try anyway",
 };
 
 static ZH: Strings = Strings {
@@ -396,7 +414,7 @@ static ZH: Strings = Strings {
     paragraph_gap: "段间：{} 秒",
 
     ffmpeg_warning: ".{} 文件需要 ffmpeg 解码，但本机尚未安装。",
-    ffmpeg_help: "运行下面的命令后重启应用，或将 ffmpeg.exe 放到 vieneu.exe 旁边。使用 .wav 文件则不需要。",
+    ffmpeg_help: "运行以下命令安装后重启应用（或改用 .wav 文件）：",
     copy_command: "复制命令",
     command_copied: "已复制 ffmpeg 安装命令",
     check_again: "重新检测",
@@ -417,7 +435,7 @@ static ZH: Strings = Strings {
 
     ready: "就绪",
     failed: "出错了",
-    no_engine: "未找到 vieneu.exe，请在左侧点击“选择…”。",
+    no_engine: "未找到 vieneu.exe，请点击工具栏上的设置按钮进行选择。",
     no_voices: "vieneu.exe 未返回任何音色",
     voices_failed: "无法读取音色列表：{}",
     need_sample: "请先选择样本文件",
@@ -456,4 +474,10 @@ static ZH: Strings = Strings {
     read_failed: "无法读取 {}",
     bad_wav: "WAV 文件无效：{}",
     write_failed: "无法写入 {}",
+
+    model_missing_title: "{} 模型尚未下载",
+    model_missing_detail: "现在下载吗？下载完成后将自动开始生成。",
+    enhanced_detail: "Enhanced 模型需要 Hugging Face 令牌。如果下载失败，请运行：vieneu.exe download --model enhanced --hf-token hf_…",
+    download_now: "立即下载",
+    try_anyway: "仍然尝试",
 };
