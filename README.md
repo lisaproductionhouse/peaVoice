@@ -26,8 +26,14 @@ Gọn nhất: chép `target\release\peaVoice.exe` vào thư mục chứa `vieneu
 - Model chưa tải: app hỏi tải khi bấm **Tạo và phát**.
 - Thiết lập và bản ghi nằm ở `%LOCALAPPDATA%\peaVoice` (dữ liệu cũ trong `vieneu-gpui` được chuyển sang ở lần chạy đầu).
 
+## Logo
+
+`assets/peaVoice.svg` là bản gốc; `assets/peaVoice.ico` được `build.rs` nhúng vào `peaVoice.exe` (icon cửa sổ, taskbar, Explorer). Thanh tiêu đề dùng `assets/logo-*.png` tách từ file `.ico`; đổi logo thì thay cả ba loại.
+
 ## Cấu trúc
 
+    build.rs       nhúng icon trên Windows
+    assets/        logo
     src/
       main.rs      khởi động, cửa sổ
       engine.rs    vieneu worker (JSON-lines), voices, clone, download

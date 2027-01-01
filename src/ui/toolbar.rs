@@ -10,6 +10,9 @@ use crate::{
     theme::{CLOSE_RED, palette},
 };
 
+/// Cạnh của logo trên thanh tiêu đề.
+const LOGO_SIZE: f32 = 24.0;
+
 impl AppView {
     pub(super) fn toolbar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let p = palette();
@@ -34,14 +37,12 @@ impl AppView {
                     .items_center()
                     .gap_2()
                     .px_3()
-                    .child(icon("pv/logo.svg", 20., p.accent))
+                    .child(img(logo_for(window.scale_factor())).size(px(LOGO_SIZE)))
                     .child(
                         div()
-                            .flex()
                             .text_base()
                             .font_weight(FontWeight::BOLD)
-                            .child("pea")
-                            .child(div().text_color(rgb(p.accent)).child("Voice")),
+                            .child("peaVoice"),
                     ),
             )
             .child(self.tab_button("tab-voices", s.tab_voices, Tab::Voices, cx))
@@ -115,6 +116,16 @@ impl AppView {
                 this.settings_open = false;
                 cx.notify();
             }))
+    }
+}
+
+/// Chọn cỡ logo khớp mật độ màn hình để nét nhất.
+fn logo_for(scale: f32) -> &'static str {
+    match (LOGO_SIZE * scale).ceil() as u32 {
+        0..=24 => "pv/logo-24.png",
+        25..=32 => "pv/logo-32.png",
+        33..=48 => "pv/logo-48.png",
+        _ => "pv/logo-64.png",
     }
 }
 

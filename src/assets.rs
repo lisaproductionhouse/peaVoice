@@ -1,4 +1,4 @@
-//! Biểu tượng SVG nhúng sẵn; đường dẫn khác chuyển cho bộ asset của gpui-kit.
+//! Logo và biểu tượng nhúng sẵn; đường dẫn khác chuyển cho bộ asset của gpui-kit.
 
 use std::borrow::Cow;
 
@@ -18,11 +18,18 @@ macro_rules! svg_icon {
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui_kit::Result<Option<Cow<'static, [u8]>>> {
+        // Logo nhiều màu dùng PNG (tách từ assets/peaVoice.ico) cho đúng màu.
+        let logo: Option<&'static [u8]> = match path {
+            "pv/logo-24.png" => Some(include_bytes!("../assets/logo-24.png")),
+            "pv/logo-32.png" => Some(include_bytes!("../assets/logo-32.png")),
+            "pv/logo-48.png" => Some(include_bytes!("../assets/logo-48.png")),
+            "pv/logo-64.png" => Some(include_bytes!("../assets/logo-64.png")),
+            _ => None,
+        };
+        if let Some(bytes) = logo {
+            return Ok(Some(Cow::Borrowed(bytes)));
+        }
         let svg = match path {
-            // Logo peaVoice: quả đậu với ba hạt.
-            "pv/logo.svg" => svg_icon!(
-                r##"<path fill="#000" stroke="none" fill-rule="evenodd" d="M21.5 2.5C20 14.5 12 21.5 2.5 21.5C3.5 11 10 3 21.5 2.5ZM7.6 14a2.2 2.2 0 1 0 0 4.4a2.2 2.2 0 1 0 0-4.4ZM12 9.3a2.6 2.6 0 1 0 0 5.2a2.6 2.6 0 1 0 0-5.2ZM16.6 5.4a2.1 2.1 0 1 0 0 4.2a2.1 2.1 0 1 0 0-4.2Z"/>"##
-            ),
             "pv/play.svg" => svg_icon!(r#"<path d="M8 5.5v13l10.5-6.5z"/>"#),
             "pv/stop.svg" => svg_icon!(r#"<rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/>"#),
             "pv/trash.svg" => svg_icon!(
